@@ -347,7 +347,6 @@ class FolderBar(QWidget):
         prompt.setText(f'“{name}” is now empty. Delete this folder?')
         delete = prompt.addButton("Delete folder", QMessageBox.ButtonRole.DestructiveRole)
         delete.setStyleSheet("QPushButton { background: #c62828; color: white; border: 1px solid #9e1b1b; border-radius: 4px; padding: 6px 12px; }")
-        delete.setStyleSheet("QPushButton { background: #c62828; color: white; border: 1px solid #9e1b1b; border-radius: 4px; padding: 6px 12px; }")
         keep = prompt.addButton("Keep folder", QMessageBox.ButtonRole.RejectRole)
         prompt.setDefaultButton(keep)
         prompt.setEscapeButton(keep)
@@ -359,7 +358,7 @@ class FolderBar(QWidget):
         except sqlite3.Error as exc:
             return self.report_error(exc)
         self.reload()
-        self.changed.emit()
+        self.picker.refresh_saved_view(preserve_scroll=True)
         self.picker.status.action(f'Deleted empty folder “{name}”.' if deleted else
                                   "The folder changed before confirmation. No folder was deleted.")
 
