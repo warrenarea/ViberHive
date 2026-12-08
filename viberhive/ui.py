@@ -532,6 +532,8 @@ class Picker(QWidget):
         self.search_delay = QTimer(self, singleShot=True, interval=5000)
         self.search_delay.setTimerType(Qt.TimerType.PreciseTimer)
         self.search_delay.timeout.connect(self.search_draft)
+        self.favorite_fallback = QTimer(self, singleShot=True, interval=3000)
+        self.favorite_fallback.timeout.connect(self.search_favorites_elsewhere)
         self.setWindowTitle("ViberHive")
         self.setWindowIcon(icon())
         self.setObjectName("window")
@@ -1331,6 +1333,7 @@ class Picker(QWidget):
             self.tab_changed("Favorites")
 
     def tab_changed(self, name, *, search="", restore=None):
+        self.favorite_fallback.stop()
         self.close_related_preview()
         self.remember_visit()
         self.tab = name
@@ -1420,6 +1423,7 @@ class Picker(QWidget):
         self.status.clear_action()
         if self.tab == "Favorites":
             self.show_favorites()
+            self.favorite_fallback.start()
         elif not text.strip():
             self.home(record=False)
         elif " ".join(text.split()) != self.query:
@@ -1446,6 +1450,11 @@ class Picker(QWidget):
     def search_draft(self):
         if self.has_draft():
             self.submit()
+
+    def search_favorites_elsewhere(self):
+        query = " ".join(self.edit.text().split())
+        if self.tab == "Favorites" and query and not self.board.items:
+            self.tab_changed("GIFs", search=query)
 
     def jump_to_folder(self, folder_id):
         selector = self.folder_bar.selector
@@ -1501,9 +1510,12 @@ class Picker(QWidget):
         self.paint_timer.start()
         self.restore_position(restore)
 
-    def refresh_saved_view(self):
+    def refresh_saved_view(self, *, preserve_scroll=False):
         if self.tab == "Favorites":
+            position = self.scroll.verticalScrollBar().value()
             self.show_favorites()
+            if preserve_scroll:
+                QTimer.singleShot(0, lambda: self.scroll.verticalScrollBar().setValue(position))
         elif self.tab == "Clips" and not self.edit.text().strip():
             self.home()
         elif self.tab == "GIFs" and self.board.home:
@@ -2268,10 +2280,26 @@ class Picker(QWidget):
         if i < 0 or i >= len(self.board.items):
             return
         item = self.board.items[i]
-        self.set_favorite(item, remove=item.key in self.board.favorite_keys)
+        removing = item.key in self.board.favorite_keys
+        self.set_favorite(item, remove=removing)
+
+    def confirm_favorite_removal(self):
+        prompt = QMessageBox(self)
+        prompt.setStyleSheet("QDialog { background: #fff; color: #20212a; } QLabel { color: #20212a; background: #fff; } QPushButton { background: #f1f2f5; color: #20212a; padding: 6px 12px; border: 1px solid #c7c9d2; border-radius: 4px; }")
+        prompt.setWindowTitle("Remove favorite?")
+        prompt.setText("Remove this item from Favorites?")
+        remove = prompt.addButton("Remove favorite", QMessageBox.ButtonRole.DestructiveRole)
+        remove.setStyleSheet("QPushButton { background: #c62828; color: white; border: 1px solid #9e1b1b; border-radius: 4px; padding: 6px 12px; }")
+        cancel = prompt.addButton(QMessageBox.StandardButton.Cancel)
+        prompt.setDefaultButton(cancel)
+        prompt.setEscapeButton(cancel)
+        prompt.exec()
+        return prompt.clickedButton() is remove
 
     def set_favorite(self, item, remove, *, words=None):
         if item.kind == "reference":
+            return
+        if remove and self.tab == "Favorites" and not self.confirm_favorite_removal():
             return
         key = item.key
         if key in self.favorite_tasks:
@@ -2288,7 +2316,7 @@ class Picker(QWidget):
 
         self.jobs.run(
             "action",
-            (lambda: self.store.remove(key))
+            (lambda: self.store.remove(key, reversible=self.tab == "Favorites"))
             if remove
             else (lambda: self.svc.favorite(item, words)),
             complete,

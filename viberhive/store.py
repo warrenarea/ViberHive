@@ -128,6 +128,10 @@ class Store:
                 favorite_id TEXT NOT NULL REFERENCES favorites(id) ON DELETE CASCADE,
                 PRIMARY KEY(merge_id, favorite_id))""")
             self.db.execute("CREATE INDEX IF NOT EXISTS by_merged_favorite ON favorite_merge_members(favorite_id)")
+            self.db.execute("""CREATE TABLE IF NOT EXISTS favorite_removals(
+                id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, favorite_id TEXT NOT NULL,
+                info TEXT NOT NULL, words TEXT NOT NULL, full TEXT NOT NULL, poster TEXT NOT NULL,
+                added REAL NOT NULL, folder_id INTEGER)""")
 
     @staticmethod
     def valid_name(digest, ext):
@@ -278,11 +282,39 @@ class Store:
             if topics is not None:
                 self._favorite_topics[item.kind] = topics
 
-    def remove(self, key):
+    def remove(self, key, *, reversible=False):
         with self.lock, self.db:
+            if reversible:
+                row = self.db.execute("""SELECT info,words,full,poster,added,
+                    coalesce(json_extract(info,'$.kind'),'gif') FROM favorites WHERE id=?""", (key,)).fetchone()
+                if row:
+                    folder_id = self.db.execute("SELECT folder_id FROM favorite_filing WHERE favorite_id=?", (key,)).fetchone()
+                    self.db.execute("""INSERT INTO favorite_removals
+                        (kind,favorite_id,info,words,full,poster,added,folder_id) VALUES(?,?,?,?,?,?,?,?)""",
+                        (row[5], key, *row[:5], folder_id[0] if folder_id else None))
             self.db.execute("DELETE FROM favorites WHERE id=?", (key,))
             self._favorite_topics.clear()
         self.prune()
+
+    def undo_favorite_removal(self, *, kind="gif"):
+        with self.lock, self.db:
+            row = self.db.execute("""SELECT id,favorite_id,info,words,full,poster,added,folder_id
+                FROM favorite_removals WHERE kind=? ORDER BY id DESC LIMIT 1""", (kind,)).fetchone()
+            if not row:
+                return None
+            removal_id,key,info,words,full,poster,added,folder_id = row
+            self.db.execute("""INSERT OR REPLACE INTO favorites(id,info,words,full,poster,added)
+                VALUES(?,?,?,?,?,?)""", (key,info,words,full,poster,added))
+            if folder_id:
+                if self.db.execute("SELECT 1 FROM favorite_folders WHERE id=? AND kind=?",(folder_id,kind)).fetchone():
+                    self.db.execute("INSERT OR REPLACE INTO favorite_filing(favorite_id,folder_id) VALUES(?,?)",(key,folder_id))
+            self.db.execute("DELETE FROM favorite_removals WHERE id=?",(removal_id,))
+            self._favorite_topics.clear()
+            return key
+
+    def has_favorite_removal(self, *, kind="gif"):
+        with self.lock:
+            return self.db.execute("SELECT 1 FROM favorite_removals WHERE kind=? LIMIT 1",(kind,)).fetchone() is not None
 
     def favorites(self, query="", *, kind=None, folder_id=None):
         return [item for item, _ in self.favorite_entries(query, kind=kind, folder_id=folder_id)]

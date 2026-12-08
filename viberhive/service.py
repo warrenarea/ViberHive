@@ -800,5 +800,10 @@ class Service:
         if item.kind == "reference":
             raise Problem("Use this reference image to find related GIFs.")
         if not item.link_only:
-            self.full(item, 120)
+            try:
+                self.full(item, 120)
+            except Problem:
+                # A broken or unavailable animation can still be saved. Keep the
+                # original item metadata so the media can be retried later.
+                pass
         self.store.remember(item, words)

@@ -18,6 +18,10 @@ FOLDER_COLORS = (
 )
 
 
+def light_prompt(dialog):
+    dialog.setStyleSheet("QDialog { background: #fff; color: #20212a; } QLabel { color: #20212a; background: #fff; } QPushButton { background: #f1f2f5; color: #20212a; padding: 6px 12px; border: 1px solid #c7c9d2; border-radius: 4px; }")
+
+
 def shortcut_button(parent, name, background, foreground="#232536", hover="#fff"):
     button = QPushButton(parent)
     button.setObjectName("folderShortcut")
@@ -139,6 +143,8 @@ class FolderBar(QWidget):
         menu.addSeparator()
         self.undo_action = menu.addAction("Undo Merge", self.undo_merge)
         self.undo_action.setEnabled(False)
+        self.undo_removal_action = menu.addAction("Undo Favorite Removal", self.undo_favorite_removal)
+        self.undo_removal_action.setEnabled(False)
         menu.aboutToShow.connect(self.update_actions)
         self.manage.setMenu(menu)
         row.addWidget(self.manage)
@@ -185,6 +191,7 @@ class FolderBar(QWidget):
         selected = bool(self.selector.currentData())
         self.rename_action.setEnabled(selected)
         self.delete_action.setEnabled(selected)
+        self.undo_removal_action.setEnabled(self.store.has_favorite_removal(kind=self.kind))
         try:
             merge = self.store.last_folder_merge(self.kind)
         except sqlite3.Error as exc:
@@ -205,7 +212,12 @@ class FolderBar(QWidget):
         self.picker.status.action(message)
 
     def new_folder(self, *, favorite=None):
-        name, ok = QInputDialog.getText(self, "New folder", "Folder name")
+        dialog = QInputDialog(self)
+        dialog.setWindowTitle("New folder")
+        dialog.setLabelText("Folder name")
+        light_prompt(dialog)
+        ok = dialog.exec()
+        name = dialog.textValue()
         if not ok:
             return
         if favorite is not None:
@@ -223,7 +235,13 @@ class FolderBar(QWidget):
         if not folder_id:
             return
         source_name = self.selector.currentText()
-        name, ok = QInputDialog.getText(self, "Rename folder", "Folder name", text=source_name)
+        dialog = QInputDialog(self)
+        dialog.setWindowTitle("Rename folder")
+        dialog.setLabelText("Folder name")
+        dialog.setTextValue(source_name)
+        light_prompt(dialog)
+        ok = dialog.exec()
+        name = dialog.textValue()
         if not ok:
             return
         try:
@@ -238,6 +256,7 @@ class FolderBar(QWidget):
 
     def confirm_merge(self, source_id, source_name, destination_id, destination_name):
         prompt = QMessageBox(self)
+        light_prompt(prompt)
         prompt.setWindowTitle("Merge folders?")
         prompt.setTextFormat(Qt.TextFormat.PlainText)
         prompt.setText(
@@ -280,6 +299,7 @@ class FolderBar(QWidget):
         if not folder_id:
             return
         prompt = QMessageBox(self)
+        light_prompt(prompt)
         prompt.setWindowTitle("Delete folder")
         prompt.setTextFormat(Qt.TextFormat.PlainText)
         prompt.setText(f'Delete “{self.selector.currentText()}”? Its favorites will appear in Unfiled.')
@@ -314,17 +334,20 @@ class FolderBar(QWidget):
             return self.report_error(exc)
         if new_name is not None:
             self.reload()
-        self.changed.emit()
+        self.picker.refresh_saved_view(preserve_scroll=True)
         self.picker.status.action("Favorite moved to the new folder." if new_name is not None else "Favorite moved.")
         if emptied:
             self.offer_delete_empty_folder(*emptied)
 
     def offer_delete_empty_folder(self, folder_id, name, kind):
         prompt = QMessageBox(self)
+        light_prompt(prompt)
         prompt.setWindowTitle("Delete empty folder?")
         prompt.setTextFormat(Qt.TextFormat.PlainText)
         prompt.setText(f'“{name}” is now empty. Delete this folder?')
         delete = prompt.addButton("Delete folder", QMessageBox.ButtonRole.DestructiveRole)
+        delete.setStyleSheet("QPushButton { background: #c62828; color: white; border: 1px solid #9e1b1b; border-radius: 4px; padding: 6px 12px; }")
+        delete.setStyleSheet("QPushButton { background: #c62828; color: white; border: 1px solid #9e1b1b; border-radius: 4px; padding: 6px 12px; }")
         keep = prompt.addButton("Keep folder", QMessageBox.ButtonRole.RejectRole)
         prompt.setDefaultButton(keep)
         prompt.setEscapeButton(keep)
@@ -339,6 +362,15 @@ class FolderBar(QWidget):
         self.changed.emit()
         self.picker.status.action(f'Deleted empty folder “{name}”.' if deleted else
                                   "The folder changed before confirmation. No folder was deleted.")
+
+    def undo_favorite_removal(self):
+        try:
+            key = self.store.undo_favorite_removal(kind=self.kind)
+        except (ValueError, sqlite3.Error) as exc:
+            return self.report_error(exc)
+        if key:
+            self.picker.favorites_changed()
+            self.picker.status.action("Favorite restored.")
 
     def set_automatic(self, enabled):
         kind = self.kind
