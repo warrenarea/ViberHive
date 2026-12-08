@@ -14,8 +14,10 @@ Star a GIF or clip to save it. In **Favorites**, click a colored folder button t
 
 ![The Favorites toolbar shows a white All Folders button and pastel shortcuts for Cats, Dogs, Nature, Reactions, and Space above the saved GIFs.](docs/images/categories.png)
 
-- Turn on **Auto-Categorize** to group recurring subjects. To file a favorite yourself, right-click it and choose **Move to folder**. If the move empties a folder, you can keep or delete it.
+- Turn on **Auto-Categorize** to group recurring subjects. To file a favorite yourself, right-click it and choose **Move to folder**. If the move empties a folder, you can keep or delete it. Moving a GIF keeps your place in the list.
 - To combine folders, rename one to an existing folder’s name and confirm. **Manage folders → Undo Merge** restores the two folders, even after a restart.
+- Unavailable GIF animations can still be saved as favorites. Removing a favorite asks for confirmation. Use **Manage folders → Undo Favorite Removal** to restore it.
+- If a Favorites search has no matches, ViberHive starts the same search in GIFs after three seconds.
 
 ## GIF search home
 
